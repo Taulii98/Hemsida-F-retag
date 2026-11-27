@@ -135,6 +135,7 @@
   <div class="sections hidden" id="sections">
     <button data-s="projekt" class="active">Projekt</button>
     <button data-s="jobb">Lediga tjänster</button>
+    <button data-s="nyheter">Nyheter</button>
     <button data-s="ansok">Ansökningar <span class="n hidden" id="appcount"></span></button>
   </div>
   <div id="notice"></div>
@@ -224,6 +225,33 @@
     </div>
   </section>
 
+  <!-- Nyheter -->
+  <section id="v-news" class="hidden">
+    <div class="top"><h1>Nyheter</h1><button class="btn btn-primary" id="newnews-btn">+ Ny nyhet</button></div>
+    <div id="newslist"></div>
+  </section>
+
+  <section id="v-newsform" class="hidden">
+    <div class="card form">
+      <h1 id="n-heading">Ny nyhet</h1>
+      <div id="nform-msg"></div>
+      <form id="n-form">
+        <label>Rubrik <span class="req">*</span><input id="n-title" required placeholder="t.ex. Nytt uppdrag – parkeringshus i Malmö"></label>
+        <label>Datum<input id="n-date" type="date"></label>
+        <label>Text<textarea id="n-body" placeholder="Skriv nyheten här …"></textarea></label>
+        <div class="section-title">Bilder</div>
+        <p class="hint">Första bilden visas stort. Bilderna förminskas automatiskt.</p>
+        <div class="imgs" id="n-imgs"></div>
+        <label class="check"><input type="checkbox" id="n-pub" checked> Visa på hemsidan</label>
+        <div class="form-actions">
+          <span class="progress" id="n-progress"></span>
+          <button type="button" class="btn btn-light" id="n-cancel">Avbryt</button>
+          <button class="btn btn-primary" id="n-save">Spara nyhet</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
   <!-- Ansökningar -->
   <section id="v-apps" class="hidden">
     <div class="top"><h1>Ansökningar</h1></div>
@@ -237,7 +265,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const BUCKET='projektbilder',CV_BUCKET='ansokningar',PAGE=3;
 const CFG=window.IPM_CONFIG||{};
 let db=null;
-const VIEWS=['login','list','form','jobs','jobform','apps'];
+const VIEWS=['login','list','form','jobs','jobform','apps','news','newsform'];
 function show(view){VIEWS.forEach(v=>$('v-'+v).classList.toggle('hidden',v!==view));window.scrollTo(0,0)}
 function msg(el,type,text){$(el).innerHTML=text?`<div class="msg ${type}">${text}</div>`:''}
 function dateSv(d){try{return new Date(d).toLocaleDateString('sv-SE',{day:'numeric',month:'short',year:'numeric'})}catch(e){return ''}}
@@ -277,7 +305,7 @@ function loggedIn(session){
 function goSection(s){
   msg('notice');
   document.querySelectorAll('#sections button').forEach(b=>b.classList.toggle('active',b.dataset.s===s));
-  if(s==='projekt')loadList();if(s==='jobb')loadJobs();if(s==='ansok')loadApps();
+  if(s==='projekt')loadList();if(s==='jobb')loadJobs();if(s==='ansok')loadApps();if(s==='nyheter')loadNews();
 }
 document.querySelectorAll('#sections button').forEach(b=>b.onclick=()=>goSection(b.dataset.s));
 
@@ -438,6 +466,85 @@ $('j-form').onsubmit=async e=>{
   $('j-save').disabled=false;
   if(res.error){msg('jform-msg','err','Kunde inte spara: '+esc(res.error.message));return}
   await loadJobs();msg('notice','ok',`”${esc(row.title)}” är sparad${row.published?' och syns på hemsidan':''}.`);
+};
+
+/* =============== NYHETER =============== */
+let newsRows=[],newsShown=PAGE,editingNews=null,nImgs=[],nRemoved=[];
+async function loadNews(){
+  show('news');$('newslist').innerHTML='<div class="empty">Hämtar nyheter …</div>';
+  const {data,error}=await db.from('news').select('*').order('date',{ascending:false}).order('created_at',{ascending:false});
+  if(error){$('newslist').innerHTML=`<div class="msg err">Kunde inte hämta nyheterna. Har ni kört supabase-steg3.sql i Supabase? (${esc(error.message)})</div>`;return}
+  newsRows=data||[];newsShown=PAGE;renderNewsList();
+}
+function renderNewsList(){
+  if(!newsRows.length){$('newslist').innerHTML='<div class="empty">Inga nyheter än. Tryck på <b>+ Ny nyhet</b> för att skriva den första.</div>';return}
+  $('newslist').innerHTML=newsRows.slice(0,newsShown).map(n=>`
+    <div class="row">
+      ${n.images&&n.images[0]?`<img class="thumb" src="${esc(n.images[0])}" alt="">`:'<div class="thumb">Ingen bild</div>'}
+      <div><h3>${esc(n.title)}</h3><div class="meta">${dateSv(n.date)}</div>
+        <span class="pill ${n.published?'on':'off'}">${n.published?'Syns på hemsidan':'Dold'}</span></div>
+      <div class="actions">
+        <button class="btn btn-light btn-sm" data-nedit="${n.id}">Ändra</button>
+        <button class="btn btn-light btn-sm" data-npub="${n.id}">${n.published?'Dölj':'Visa'}</button>
+        <button class="btn btn-danger btn-sm" data-ndel="${n.id}">Ta bort</button>
+      </div>
+    </div>`).join('');
+  const m=moreBtn(newsShown,newsRows.length,()=>{newsShown+=PAGE;renderNewsList()});if(m)$('newslist').appendChild(m);
+  $('newslist').querySelectorAll('[data-nedit]').forEach(b=>b.onclick=()=>openNews(newsRows.find(n=>n.id===b.dataset.nedit)));
+  $('newslist').querySelectorAll('[data-npub]').forEach(b=>b.onclick=async()=>{
+    const n=newsRows.find(x=>x.id===b.dataset.npub);b.disabled=true;
+    const {error}=await db.from('news').update({published:!n.published}).eq('id',n.id);
+    if(error){msg('notice','err','Kunde inte ändra. ('+esc(error.message)+')');b.disabled=false;return}
+    n.published=!n.published;msg('notice','ok',`”${esc(n.title)}” ${n.published?'syns nu på hemsidan':'är nu dold'}.`);renderNewsList()});
+  $('newslist').querySelectorAll('[data-ndel]').forEach(b=>b.onclick=()=>confirmTwice(b,async()=>{
+    const n=newsRows.find(x=>x.id===b.dataset.ndel);
+    const {error}=await db.from('news').delete().eq('id',n.id);
+    if(error){msg('notice','err','Kunde inte ta bort. ('+esc(error.message)+')');b.disabled=false;return}
+    const paths=(n.images||[]).map(pathFromUrl).filter(Boolean);if(paths.length)db.storage.from(BUCKET).remove(paths).catch(()=>{});
+    newsRows=newsRows.filter(x=>x.id!==n.id);msg('notice','ok',`”${esc(n.title)}” är borttagen.`);renderNewsList()}));
+}
+$('newnews-btn').onclick=()=>openNews(null);
+function openNews(n){
+  editingNews=n;nRemoved=[];msg('nform-msg');msg('notice');$('n-progress').textContent='';
+  $('n-heading').textContent=n?'Ändra nyhet':'Ny nyhet';
+  $('n-title').value=n?.title||'';$('n-body').value=n?.body||'';
+  $('n-date').value=n?.date||new Date().toISOString().slice(0,10);
+  $('n-pub').checked=n?n.published:true;
+  nImgs=(n?.images||[]).map(url=>({url,preview:url}));renderNImgs();show('newsform');
+}
+function renderNImgs(){
+  $('n-imgs').innerHTML=nImgs.map((im,i)=>`
+    <div class="img"><img src="${esc(im.preview)}" alt="">${i===0?'<span class="cover">Huvudbild</span>':''}
+      <div class="tools">${i>0?`<button type="button" data-first="${i}">Gör till huvudbild</button>`:''}<button type="button" class="x" data-rm="${i}">Ta bort</button></div></div>`).join('')+
+    `<label class="add-img"><span>+</span>Lägg till bilder<input type="file" id="n-files" accept="image/*" multiple></label>`;
+  $('n-imgs').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const [im]=nImgs.splice(+b.dataset.rm,1);if(im.url)nRemoved.push(im.url);if(im.file)URL.revokeObjectURL(im.preview);renderNImgs()});
+  $('n-imgs').querySelectorAll('[data-first]').forEach(b=>b.onclick=()=>{const [im]=nImgs.splice(+b.dataset.first,1);nImgs.unshift(im);renderNImgs()});
+  $('n-files').onchange=e=>{[...e.target.files].forEach(file=>nImgs.push({file,preview:URL.createObjectURL(file)}));renderNImgs()};
+}
+$('n-cancel').onclick=()=>{nImgs.forEach(im=>im.file&&URL.revokeObjectURL(im.preview));show('news')};
+$('n-form').onsubmit=async e=>{
+  e.preventDefault();msg('nform-msg');$('n-save').disabled=true;$('n-cancel').disabled=true;
+  try{
+    const urls=[];const total=nImgs.filter(i=>i.file).length;let done=0;
+    for(const im of nImgs){
+      if(im.url){urls.push(im.url);continue}
+      done++;$('n-progress').textContent=`Laddar upp bild ${done} av ${total} …`;
+      const small=await shrink(im.file);
+      const ext=small?'jpg':((im.file.name.split('.').pop()||'jpg').toLowerCase());
+      const path=`nyheter/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+      const {error}=await db.storage.from(BUCKET).upload(path,small?small.blob:im.file,{contentType:small?small.type:im.file.type});
+      if(error)throw new Error('Bilden kunde inte laddas upp: '+error.message);
+      im.url=db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;urls.push(im.url);
+    }
+    $('n-progress').textContent='Sparar …';
+    const row={title:$('n-title').value.trim(),body:$('n-body').value.trim()||null,
+      date:$('n-date').value||new Date().toISOString().slice(0,10),images:urls,published:$('n-pub').checked};
+    const res=editingNews?await db.from('news').update(row).eq('id',editingNews.id):await db.from('news').insert(row);
+    if(res.error)throw new Error('Nyheten kunde inte sparas: '+res.error.message);
+    const paths=nRemoved.map(pathFromUrl).filter(Boolean);if(paths.length)db.storage.from(BUCKET).remove(paths).catch(()=>{});
+    await loadNews();msg('notice','ok',`”${esc(row.title)}” är sparad${row.published?' och syns på hemsidan':''}.`);
+  }catch(err){msg('nform-msg','err',esc(err.message))}
+  finally{$('n-save').disabled=false;$('n-cancel').disabled=false;$('n-progress').textContent=''}
 };
 
 /* =============== ANSÖKNINGAR =============== */
