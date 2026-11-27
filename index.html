@@ -383,6 +383,18 @@
     .h-text{padding:2.75rem 1.25rem 3.25rem}
   }
   @media(prefers-reduced-motion:reduce){.h-media img{transition:opacity .3s}}
+
+  /* Projektfakta på korten */
+  .tile .body{display:flex;flex-direction:column}
+  .tile.click{display:flex;flex-direction:column}
+  .tile.click .body{flex:1}
+  .tfacts{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:1rem;border-top:1px solid var(--line)}
+  .tfacts div{padding:.6rem 0;border-bottom:1px solid var(--line)}
+  .tfacts div:nth-child(odd){padding-right:.75rem}
+  .tfacts dt{font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--muted)}
+  .tfacts dd{font-size:.92rem;font-weight:600;color:var(--deep);margin:0}
+  .tile p.d{margin-top:1rem}
+  .tmore{margin-top:auto;padding-top:1.1rem;font-size:.88rem}
 </style>
 </head>
 <body>
@@ -718,12 +730,15 @@ async function loadProjects(){
   if(pendingId){renderProjectPage(pendingId);pendingId=null}
 }
 function tileHTML(p){
+  const facts=[['Plats',p.location],['Typ',p.type],['Kund',p.customer],['Utförandetid',p.period]].filter(f=>f[1]);
+  const d=p.description||'';
   return `<a class="tile click" href="#projekt/${encodeURIComponent(p.id)}">
     <div class="imgwrap">${p.images&&p.images[0]?`<img src="${esc(p.images[0])}" alt="${esc(p.title)}" loading="lazy">`:'<div class="ph">Bild kommer</div>'}
       <span class="sbadge ${esc(p.status)}">${STATUS[p.status]||''}</span></div>
-    <div class="body"><span class="k">${esc(p.type||'Projekt')}</span><h2>${esc(p.title)}</h2>
-      <p class="meta">${[p.location,p.period].filter(Boolean).map(esc).join(' · ')}</p>
-      ${p.description?`<p class="d">${esc(p.description.length>110?p.description.slice(0,110).trim()+' …':p.description)}</p>`:''}</div>
+    <div class="body"><h2>${esc(p.title)}</h2>
+      ${facts.length?`<dl class="tfacts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}
+      ${d?`<p class="d">${esc(d.length>180?d.slice(0,180).trim()+' …':d)}</p>`:''}
+      <span class="link tmore">Läs mer om projektet ${svg('arrow')}</span></div>
   </a>`;
 }
 function renderProjects(){
