@@ -171,7 +171,8 @@
         <div class="grid2">
           <label>Plats<input id="f-location" placeholder="t.ex. Malmö"></label>
           <label>Typ<input id="f-type" list="types" placeholder="t.ex. Bostad, Lager"></label>
-          <label>Kund<input id="f-customer" placeholder="t.ex. Byggbolaget AB"></label>
+          <label>Entreprenör<input id="f-contractor" placeholder="t.ex. Peab"></label>
+          <label>Stomleverantör<input id="f-customer" placeholder="t.ex. Smidmek AB"></label>
           <label>Utförandetid<input id="f-period" placeholder="t.ex. Mars – Juni 2026"></label>
         </div>
         <datalist id="types">
@@ -364,7 +365,7 @@ function openForm(p){
   editing=p;removed=[];msg('form-msg');msg('notice');$('progress').textContent='';
   $('f-heading').textContent=p?'Ändra projekt':'Nytt projekt';
   $('f-title').value=p?.title||'';$('f-location').value=p?.location||'';$('f-type').value=p?.type||'';
-  $('f-customer').value=p?.customer||'';$('f-period').value=p?.period||'';$('f-desc').value=p?.description||'';
+  $('f-customer').value=p?.customer||'';$('f-contractor').value=p?.contractor||'';$('f-period').value=p?.period||'';$('f-desc').value=p?.description||'';
   document.querySelector(`input[name=status][value=${p?.status||'pagaende'}]`).checked=true;
   imgs=(p?.images||[]).map(url=>({url,preview:url}));renderImgs();show('form');
 }
@@ -404,10 +405,10 @@ $('p-form').onsubmit=async e=>{
     }
     $('progress').textContent='Sparar …';
     const row={title:$('f-title').value.trim(),location:$('f-location').value.trim()||null,type:$('f-type').value.trim()||null,
-      customer:$('f-customer').value.trim()||null,period:$('f-period').value.trim()||null,
+      customer:$('f-customer').value.trim()||null,contractor:$('f-contractor').value.trim()||null,period:$('f-period').value.trim()||null,
       status:document.querySelector('input[name=status]:checked').value,description:$('f-desc').value.trim()||null,images:urls};
     const res=editing?await db.from('projects').update(row).eq('id',editing.id):await db.from('projects').insert(row);
-    if(res.error)throw new Error('Projektet kunde inte sparas: '+res.error.message);
+    if(res.error)throw new Error('Projektet kunde inte sparas: '+res.error.message+(/contractor/.test(res.error.message)?' – kör supabase-uppdatering.sql i Supabase.':''));
     const paths=removed.map(pathFromUrl).filter(Boolean);if(paths.length)db.storage.from(BUCKET).remove(paths).catch(()=>{});
     await loadList();msg('notice','ok',`”${esc(row.title)}” är sparat och syns nu på hemsidan.`);
   }catch(err){
